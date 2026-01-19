@@ -3,8 +3,8 @@ Ski Adventure: Jonah & James
 A SkiFree-style cooperative skiing game
 
 Controls:
-- James (Dad): WASD to move, E to jump/trick
-- Jonah: Arrow keys to move, Space to jump/trick
+- James (Dad): WASD to move, W=fast (french fries), S=slow (pizza), E to jump/trick
+- Jonah: Arrow keys to move, UP=fast, DOWN=slow (pizza), Space to jump/trick
 
 Progress through Green Circle, Blue Square, and Black Diamond runs together!
 """
@@ -48,6 +48,8 @@ class Difficulty(Enum):
     GREEN_CIRCLE = 1
     BLUE_SQUARE = 2
     BLACK_DIAMOND = 3
+    DOUBLE_BLACK_DIAMOND = 4
+    TRIPLE_BLACK_DIAMOND = 5
 
 DIFFICULTY_SETTINGS = {
     Difficulty.GREEN_CIRCLE: {
@@ -85,6 +87,30 @@ DIFFICULTY_SETTINGS = {
         "run_length": 25000,
         "unlock_score": 1500,
         "description": "Expert - Hold on tight!"
+    },
+    Difficulty.DOUBLE_BLACK_DIAMOND: {
+        "name": "Double Black Diamond",
+        "color": BLACK,
+        "symbol": "◆◆",
+        "speed_multiplier": 4.0,
+        "obstacle_frequency": 0.06,
+        "collectible_frequency": 0.025,
+        "jump_frequency": 0.02,
+        "run_length": 30000,
+        "unlock_score": 3000,
+        "description": "INSANE - Blink and you'll miss it!"
+    },
+    Difficulty.TRIPLE_BLACK_DIAMOND: {
+        "name": "Triple Black Diamond",
+        "color": BLACK,
+        "symbol": "◆◆◆",
+        "speed_multiplier": 144.0,
+        "obstacle_frequency": 0.18,
+        "collectible_frequency": 0.08,
+        "jump_frequency": 0.06,
+        "run_length": float('inf'),
+        "unlock_score": 5000,
+        "description": "ENDLESS CHAOS - ESC to survive!"
     }
 }
 
@@ -116,6 +142,10 @@ class Skier:
         self.invincible = False
         self.invincible_timer = 0
 
+        # Pizza/French fries (stance)
+        self.pizza = False  # Snowplow stance
+        self.french_fries = False  # Parallel stance - tucking
+
         # Tricks
         self.doing_trick = False
         self.trick_rotation = 0
@@ -145,6 +175,21 @@ class Skier:
         else:
             # Friction
             self.vx *= 0.92
+
+        # Pizza (move back/down) / French fries (move forward/up)
+        if keys[self.controls['down']]:
+            self.pizza = True
+            self.french_fries = False
+            # Move skier down (back) on screen
+            self.y = min(SCREEN_HEIGHT - 80, self.y + 3)
+        elif keys[self.controls['up']]:
+            self.french_fries = True
+            self.pizza = False
+            # Move skier up (forward) on screen
+            self.y = max(100, self.y - 3)
+        else:
+            self.pizza = False
+            self.french_fries = False
 
         # Jump
         if keys[self.controls['jump']] and not self.is_jumping:
@@ -285,14 +330,38 @@ class Skier:
             pygame.draw.line(screen, DARK_GRAY,
                            (self.x + 2, leg_y), (self.x + 6, int(draw_y)), 3)
 
-            # Skis
-            ski_length = self.width + 10
-            ski_y = int(draw_y + 2)
-            # Angle skis based on movement
-            angle_offset = self.vx * 2
-            pygame.draw.line(screen, DARK_BLUE,
-                           (self.x - ski_length // 2, ski_y + angle_offset),
-                           (self.x + ski_length // 2, ski_y - angle_offset), 3)
+            # Skis - pointed forward (up) and angling with movement
+            ski_length = 25 if not self.is_child else 20
+            ski_spacing = 6 if not self.is_child else 5
+            ski_y_bottom = int(draw_y + 2)
+
+            # Angle skis based on horizontal movement (-1 to 1 range, scaled)
+            angle = self.vx / self.max_speed * 0.6  # Max ~35 degree turn
+
+            # Calculate ski tip offset based on angle
+            tip_offset_x = int(ski_length * angle)
+
+            if self.pizza:
+                # Pizza wedge - tips together, tails apart (snowplow)
+                pizza_spread = 12 if not self.is_child else 10
+                # Left ski angles inward
+                pygame.draw.line(screen, DARK_BLUE,
+                               (self.x - 2 + tip_offset_x, ski_y_bottom - ski_length),
+                               (self.x - pizza_spread, ski_y_bottom), 4)
+                # Right ski angles inward
+                pygame.draw.line(screen, DARK_BLUE,
+                               (self.x + 2 + tip_offset_x, ski_y_bottom - ski_length),
+                               (self.x + pizza_spread, ski_y_bottom), 4)
+            else:
+                # French fries - parallel skis
+                # Left ski
+                pygame.draw.line(screen, DARK_BLUE,
+                               (self.x - ski_spacing + tip_offset_x, ski_y_bottom - ski_length),
+                               (self.x - ski_spacing, ski_y_bottom), 3)
+                # Right ski
+                pygame.draw.line(screen, DARK_BLUE,
+                               (self.x + ski_spacing + tip_offset_x, ski_y_bottom - ski_length),
+                               (self.x + ski_spacing, ski_y_bottom), 3)
 
             # Poles
             if not self.is_jumping:
@@ -658,7 +727,7 @@ class SkiGame:
         # Game state
         self.state = "menu"  # menu, playing, paused, level_complete, game_over
         self.difficulty = Difficulty.GREEN_CIRCLE
-        self.unlocked_difficulties = {Difficulty.GREEN_CIRCLE}
+        self.unlocked_difficulties = set(Difficulty)
 
         # High scores
         self.high_scores = {d: 0 for d in Difficulty}
@@ -672,6 +741,8 @@ class SkiGame:
             {
                 'left': pygame.K_a,
                 'right': pygame.K_d,
+                'up': pygame.K_w,
+                'down': pygame.K_s,
                 'jump': pygame.K_e
             },
             is_child=False
@@ -684,6 +755,8 @@ class SkiGame:
             {
                 'left': pygame.K_LEFT,
                 'right': pygame.K_RIGHT,
+                'up': pygame.K_UP,
+                'down': pygame.K_DOWN,
                 'jump': pygame.K_SPACE
             },
             is_child=True
@@ -1026,10 +1099,10 @@ class SkiGame:
 
         # Controls reminder
         controls_font = pygame.font.Font(None, 18)
-        james_controls = controls_font.render("James: A D + E", True, LIGHT_GRAY)
-        jonah_controls = controls_font.render("Jonah: <- -> + SPACE", True, LIGHT_GRAY)
+        james_controls = controls_font.render("James: WASD + E", True, LIGHT_GRAY)
+        jonah_controls = controls_font.render("Jonah: Arrows + SPACE", True, LIGHT_GRAY)
         self.screen.blit(james_controls, (10, SCREEN_HEIGHT - 40))
-        self.screen.blit(jonah_controls, (SCREEN_WIDTH - 130, SCREEN_HEIGHT - 40))
+        self.screen.blit(jonah_controls, (SCREEN_WIDTH - 145, SCREEN_HEIGHT - 40))
 
     def draw_score_popups(self):
         """Draw floating score popups"""
@@ -1044,81 +1117,83 @@ class SkiGame:
         self.screen.fill(SKY_BLUE)
 
         # Title
-        title_font = pygame.font.Font(None, 72)
+        title_font = pygame.font.Font(None, 56)
         title = title_font.render("SKI ADVENTURE", True, WHITE)
-        subtitle_font = pygame.font.Font(None, 48)
+        subtitle_font = pygame.font.Font(None, 36)
         subtitle = subtitle_font.render("Jonah & James", True, GOLD)
 
-        self.screen.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 80))
-        self.screen.blit(subtitle, (SCREEN_WIDTH // 2 - subtitle.get_width() // 2, 150))
+        self.screen.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 20))
+        self.screen.blit(subtitle, (SCREEN_WIDTH // 2 - subtitle.get_width() // 2, 65))
 
-        # Draw cute skier icons
-        self._draw_menu_skiers()
+        # Difficulty selection - compact layout
+        font = pygame.font.Font(None, 28)
+        desc_font = pygame.font.Font(None, 18)
 
-        # Difficulty selection
-        font = pygame.font.Font(None, 36)
-        desc_font = pygame.font.Font(None, 24)
+        y_start = 110
+        box_height = 50
+        box_spacing = 55
 
-        y_start = 280
         for i, diff in enumerate(Difficulty):
             settings = DIFFICULTY_SETTINGS[diff]
             unlocked = diff in self.unlocked_difficulties
 
-            y = y_start + i * 90
+            y = y_start + i * box_spacing
 
             # Box
             box_color = settings['color'] if unlocked else DARK_GRAY
             pygame.draw.rect(self.screen, box_color,
-                           (SCREEN_WIDTH // 2 - 150, y, 300, 70),
-                           0 if diff == self.difficulty else 3)
+                           (SCREEN_WIDTH // 2 - 180, y, 360, box_height),
+                           0 if diff == self.difficulty else 2)
 
             if diff == self.difficulty:
                 pygame.draw.rect(self.screen, WHITE,
-                               (SCREEN_WIDTH // 2 - 150, y, 300, 70), 3)
+                               (SCREEN_WIDTH // 2 - 180, y, 360, box_height), 3)
 
             # Text
             text_color = WHITE if unlocked else GRAY
             name_text = font.render(f"{settings['symbol']} {settings['name']}", True, text_color)
-            self.screen.blit(name_text, (SCREEN_WIDTH // 2 - name_text.get_width() // 2, y + 10))
+            self.screen.blit(name_text, (SCREEN_WIDTH // 2 - name_text.get_width() // 2, y + 5))
 
             if unlocked:
                 desc_text = desc_font.render(settings['description'], True, LIGHT_GRAY)
-                self.screen.blit(desc_text, (SCREEN_WIDTH // 2 - desc_text.get_width() // 2, y + 42))
+                self.screen.blit(desc_text, (SCREEN_WIDTH // 2 - desc_text.get_width() // 2, y + 30))
             else:
-                lock_text = desc_font.render(f"Unlock at {settings['unlock_score']} total points", True, GRAY)
-                self.screen.blit(lock_text, (SCREEN_WIDTH // 2 - lock_text.get_width() // 2, y + 42))
+                lock_text = desc_font.render(f"Unlock at {settings['unlock_score']} pts", True, GRAY)
+                self.screen.blit(lock_text, (SCREEN_WIDTH // 2 - lock_text.get_width() // 2, y + 30))
 
-        # Instructions
-        inst_font = pygame.font.Font(None, 28)
+        # Instructions at bottom
+        inst_font = pygame.font.Font(None, 24)
         instructions = [
-            "Use UP/DOWN to select difficulty",
-            "Press ENTER to start skiing!",
-            "",
-            "James (Dad): WASD + E to jump",
-            "Jonah: Arrow Keys + SPACE to jump"
+            "UP/DOWN = select    ENTER = start    ESC = quit",
+            "James: A/D + W/S + E    Jonah: Arrows + SPACE"
         ]
 
         for i, line in enumerate(instructions):
             text = inst_font.render(line, True, WHITE)
-            self.screen.blit(text, (SCREEN_WIDTH // 2 - text.get_width() // 2, 560 + i * 25))
+            self.screen.blit(text, (SCREEN_WIDTH // 2 - text.get_width() // 2, SCREEN_HEIGHT - 60 + i * 25))
 
-        # High score
+        # High score for selected difficulty
         high = self.high_scores[self.difficulty]
         if high > 0:
-            high_text = font.render(f"High Score: {high}", True, GOLD)
-            self.screen.blit(high_text, (SCREEN_WIDTH // 2 - high_text.get_width() // 2, 250))
+            high_font = pygame.font.Font(None, 24)
+            high_text = high_font.render(f"High Score: {high}", True, GOLD)
+            self.screen.blit(high_text, (SCREEN_WIDTH // 2 - high_text.get_width() // 2, SCREEN_HEIGHT - 85))
 
     def _draw_menu_skiers(self):
         """Draw decorative skiers on menu"""
         # James (left)
         pygame.draw.circle(self.screen, (255, 220, 177), (200, 200), 15)  # Head
         pygame.draw.rect(self.screen, (30, 100, 200), (185, 215, 30, 40))  # Body
-        pygame.draw.line(self.screen, DARK_BLUE, (180, 255), (220, 255), 4)  # Skis
+        # Skis pointing forward (up)
+        pygame.draw.line(self.screen, DARK_BLUE, (194, 230), (194, 260), 3)
+        pygame.draw.line(self.screen, DARK_BLUE, (206, 230), (206, 260), 3)
 
         # Jonah (right)
         pygame.draw.circle(self.screen, (255, 220, 177), (800, 210), 12)  # Head
         pygame.draw.rect(self.screen, (200, 50, 50), (788, 222, 24, 32))  # Body
-        pygame.draw.line(self.screen, DARK_BLUE, (776, 254), (812, 254), 4)  # Skis
+        # Skis pointing forward (up)
+        pygame.draw.line(self.screen, DARK_BLUE, (795, 232), (795, 258), 3)
+        pygame.draw.line(self.screen, DARK_BLUE, (805, 232), (805, 258), 3)
 
     def draw_level_complete(self):
         """Draw level complete screen"""
